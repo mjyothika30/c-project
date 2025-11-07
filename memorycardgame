@@ -1,0 +1,121 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <time.h>
+#include <stdbool.h>
+#include <string.h>
+#include <unistd.h>
+#include <ctype.h>
+
+typedef struct { char symbol; bool revealed; } Card;
+typedef struct { Card **cards; int rows, cols, pairs, matches, attempts; time_t end; bool over; } MemoryGame;
+
+void init_game(MemoryGame *g, char t) {
+    int c = g->rows * g->cols;
+    g->pairs = c/2; g->matches = g->attempts = 0; g->over = false;
+    g->cards = malloc(g->rows * sizeof(Card*));
+    for (int i=0; i<g->rows; i++) g->cards[i] = malloc(g->cols * sizeof(Card));
+    
+    char *s; int n;
+    if (t=='L') { n=26; s=malloc(n+1); for(int i=0;i<n;i++) s[i]='A'+i; }
+    else if (t=='N') { n=10; s=malloc(n+1); for(int i=0;i<n;i++) s[i]='0'+i; }
+    else { n=15; s=malloc(n+1); strcpy(s,"!@#$%^&*+-=<>?"); }
+    
+    char *a = malloc(c * sizeof(char));
+    for (int i=0; i<g->pairs; i++) { a[2*i] = a[2*i+1] = s[i%n]; }
+    
+    srand(time(NULL));
+    for (int i=0; i<c; i++) { int j=rand()%c; char t=a[i]; a[i]=a[j]; a[j]=t; }
+    
+    for (int i=0; i<g->rows; i++) 
+        for (int j=0; j<g->cols; j++) 
+            g->cards[i][j] = (Card){a[i*g->cols+j], false};
+    
+    g->end = time(NULL) + g->rows * 15;
+    free(a); free(s);
+}
+
+void show(MemoryGame *g) {
+    printf("\n      ");
+    for (int j=0; j<g->cols; j++) printf("%-4d",j);
+    printf("\n     ");
+    for (int j=0; j<g->cols; j++) printf("----");
+    printf("\n");
+    
+    for (int i=0; i<g->rows; i++) {
+        printf("%2d | ",i);
+        for (int j=0; j<g->cols; j++) 
+            printf(g->cards[i][j].revealed ? "[%c] ":"[ ] ",g->cards[i][j].symbol);
+        printf("\n");
+    }
+    
+    time_t r = g->end - time(NULL);
+    printf("\nAttempts: %d  Matches: %d/%d  Time: %02d:%02d\n", 
+           g->attempts, g->matches, g->pairs, (int)(r/60), (int)(r%60));
+}
+
+bool valid(MemoryGame *g, int r, int c) { return r>=0 && r<g->rows && c>=0 && c<g->cols; }
+bool done(MemoryGame *g) { return g->matches == g->pairs; }
+
+bool move(MemoryGame *g, int r1, int c1, int r2, int c2) {
+    if (!valid(g,r1,c1) || !valid(g,r2,c2) || (r1==r2 && c1==c2) || 
+        g->cards[r1][c1].revealed || g->cards[r2][c2].revealed) {
+        printf("Invalid move!\n"); sleep(1); return false;
+    }
+    
+    g->cards[r1][c1].revealed = g->cards[r2][c2].revealed = true;
+    g->attempts++; show(g);
+    
+    if (g->cards[r1][c1].symbol == g->cards[r2][c2].symbol) {
+        printf("Match!\n"); g->matches++; sleep(1); return true;
+    } else {
+        printf("No match.\n"); sleep(2);
+        g->cards[r1][c1].revealed = g->cards[r2][c2].revealed = false;
+        return false;
+    }
+}
+
+void cleanup(MemoryGame *g) {
+    for (int i=0; i<g->rows; i++) free(g->cards[i]);
+    free(g->cards);
+}
+
+int main() {
+    printf("Memory Card Game (2x2 to 16x16)\n\n");
+    int s; char t;
+    
+    do {
+        printf("Board size (even 2-16): ");
+        scanf("%d",&s); while(getchar()!='\n');
+    } while(s<2 || s>16 || s%2!=0);
+    
+    do {
+        printf("Choose symbol type - (L)etters, (N)umbers, or (S)ymbols: ");
+        scanf(" %c",&t); while(getchar()!='\n'); t=toupper(t);
+    } while(t!='L' && t!='N' && t!='S');
+    
+    MemoryGame g = {0}; g.rows = g.cols = s;
+    init_game(&g, t);
+    
+    while (!done(&g) && !g.over) {
+        system("clear || cls");
+        time_t r = g.end - time(NULL);
+        if (r<=0) { g.over=true; printf("Time's up!\n"); break; }
+        show(&g);
+        
+        int r1,c1,r2,c2;
+        printf("Enter coordinates of two cards to flip (row1 col1 row2 col2):  ");
+        if (scanf("%d%d%d%d",&r1,&c1,&r2,&c2)!=4) {
+            while(getchar()!='\n'); printf("Invalid input.\n"); sleep(1); continue;
+        }
+        while(getchar()!='\n');
+        move(&g, r1, c1, r2, c2);
+    }
+    
+    if (done(&g)) printf("\nYou won in %d attempts!\n", g.attempts);
+    printf("Final board:\n");
+    for (int i=0; i<g.rows; i++) 
+        for (int j=0; j<g.cols; j++) g.cards[i][j].revealed = true;
+    show(&g);
+    cleanup(&g);
+    return 0;
+}
